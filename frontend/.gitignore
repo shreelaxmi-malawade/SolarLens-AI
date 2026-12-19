@@ -1,0 +1,55 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python cache and testing artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Node.js dependencies
+node_modules/
+
+# Next.js generated files
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+
+# Machine learning checkpoints
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+
+# Generated API responses
+backend/*_response.json
+backend/roof_overlay.png
+backend/SolarLens_AI_Assessment.json
+
+# Temporary files and logs
+uploads/
+outputs/
+temp/
+*.log
+
+# IDE settings
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Sample imagery pending permission verification
+sample_data/rooftop_images/sample_roof.jpg

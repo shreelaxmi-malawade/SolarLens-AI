@@ -1,0 +1,40 @@
+# Python virtual environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Environment variables
+.env
+.env.local
+
+# Model checkpoints
+*.pt
+*.pth
+*.onnx
+
+# Frontend dependencies and build files
+node_modules/
+.next/
+out/
+
+# Uploaded documents and generated files
+uploads/
+outputs/
+
+# Testing cache
+.pytest_cache/
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Generated API testing artifacts
+/backend/*_response.json
+/backend/roof_overlay.png
+/backend/SolarLens_AI_Assessment.json
+
+# Rooftop imagery pending redistribution permission
+/sample_data/rooftop_images/sample_roof.jpg

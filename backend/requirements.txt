@@ -1,0 +1,12 @@
+Flask
+flask-cors
+python-dotenv
+numpy
+pandas
+opencv-python
+Pillow
+PyMuPDF
+pytesseract
+Shapely
+pytest
+timm
