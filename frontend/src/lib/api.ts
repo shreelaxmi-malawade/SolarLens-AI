@@ -29,7 +29,6 @@ export async function checkBackendHealth(): Promise<boolean> {
   }
 }
 
-
 export async function analyzeRoof(
   request: RoofAnalysisRequest,
   signal?: AbortSignal
@@ -51,6 +50,18 @@ export async function analyzeRoof(
     String(request.usablePercentage)
   );
 
+  // Obstacle detection configuration
+  formData.append(
+    "detect_obstacles",
+    String(request.detectObstacles ?? false)
+  );
+
+  formData.append(
+    "obstacle_contrast_threshold",
+    String(request.obstacleContrastThreshold ?? 22)
+  );
+
+  // AI segmentation coordinates
   if (request.mode === "ai") {
 
     if (request.points.length === 0) {
@@ -71,6 +82,7 @@ export async function analyzeRoof(
 
   } else {
 
+    // Manual polygon segmentation
     if (request.points.length < 3) {
       throw new Error(
         "Please select at least three polygon points."
@@ -109,6 +121,7 @@ export async function analyzeRoof(
 
   return data as RoofAnalysisResult;
 }
+
 
 export async function analyzeBill(
   file: File,

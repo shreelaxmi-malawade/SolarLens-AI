@@ -34,7 +34,12 @@ Thumbs.db
 # Generated API testing artifacts
 /backend/*_response.json
 /backend/roof_overlay.png
+/backend/roof_obstacle_overlay.png
+/backend/roof_obstacle_*_overlay.png
 /backend/SolarLens_AI_Assessment.json
 
 # Rooftop imagery pending redistribution permission
-/sample_data/rooftop_images/sample_roof.jpg
+/sample_data/rooftop_images/*
+!/sample_data/rooftop_images/.gitkeep
+
+/backend/roof_obstacle_overlay.png

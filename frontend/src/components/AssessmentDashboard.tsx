@@ -186,6 +186,8 @@ export default function AssessmentDashboard({
       rooftop: {
         segmentation_mode: roof.segmentation_mode,
         area: roof.area,
+        obstacle_detection: roof.obstacle_detection,
+
       },
 
       reviewed_bill: bill,
@@ -352,6 +354,54 @@ export default function AssessmentDashboard({
                 )} m²
               </strong>
             </div>
+
+            {roof.obstacle_detection?.enabled && (
+
+  <>
+
+    <div className="flex justify-between gap-3">
+
+      <span className="text-slate-500">
+        Obstacle candidate regions
+      </span>
+
+      <strong>
+        {roof.obstacle_detection.candidate_count}
+      </strong>
+
+    </div>
+
+    <div className="flex justify-between gap-3">
+
+      <span className="text-slate-500">
+        Potential obstacle area
+      </span>
+
+      <strong className="text-orange-600">
+        {formatNumber(
+          roof.area.obstacle_area_m2 ?? 0
+        )} m²
+      </strong>
+
+    </div>
+
+    <div className="flex justify-between gap-3">
+
+      <span className="text-slate-500">
+        Remaining rooftop area
+      </span>
+
+      <strong>
+        {formatNumber(
+          roof.area.remaining_roof_area_m2 ?? 0
+        )} m²
+      </strong>
+
+    </div>
+
+  </>
+
+)}
 
             <div className="flex justify-between gap-3">
               <span className="text-slate-500">
@@ -1098,6 +1148,17 @@ export default function AssessmentDashboard({
                 estimate of electricity exported to
                 the grid.
               </li>
+
+              {roof.obstacle_detection?.enabled && (
+
+  <li>
+    Potential obstacle footprints were estimated using
+    heuristic computer vision. Missed equipment, false
+    detections and approximate boundaries may affect
+    the estimated usable rooftop area.
+  </li>
+
+)}
 
             </ul>
 

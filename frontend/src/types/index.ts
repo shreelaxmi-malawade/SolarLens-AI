@@ -11,6 +11,12 @@ export interface RoofArea {
   total_roof_area_m2: number;
   usable_percentage: number;
   usable_roof_area_m2: number;
+
+  obstacle_pixels?: number;
+  obstacle_area_m2?: number;
+  remaining_roof_pixels?: number;
+  remaining_roof_area_m2?: number;
+  obstacle_percentage?: number;
 }
 
 export interface RoofAnalysisResult {
@@ -21,6 +27,7 @@ export interface RoofAnalysisResult {
   image_height: number;
   area: RoofArea;
   overlay_image: string;
+  obstacle_detection?: ObstacleDetectionResult;
 }
 
 export interface RoofAnalysisRequest {
@@ -29,6 +36,8 @@ export interface RoofAnalysisRequest {
   points: Point[];
   metersPerPixel: number;
   usablePercentage: number;
+  detectObstacles?: boolean;
+  obstacleContrastThreshold?: number;
 }
 
 export interface BillFields {
@@ -109,4 +118,20 @@ export interface SolarAssessmentResult {
 export interface SolarAssessmentResponse {
   success: boolean;
   assessment: SolarAssessmentResult;
+}
+
+export interface ObstacleRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ObstacleDetectionResult {
+  enabled: boolean;
+  candidate_count: number;
+  candidate_regions: ObstacleRegion[];
+  contrast_threshold: number | null;
+  method: string | null;
+  review_required: boolean;
 }
