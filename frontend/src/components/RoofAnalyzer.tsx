@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   Ruler,
   Info,
+  AlertTriangle,
 } from "lucide-react";
 
 import { analyzeRoof } from "@/lib/api";
@@ -45,6 +46,7 @@ export default function RoofAnalyzer({
   onResult,
 }: RoofAnalyzerProps) {
 
+  // Existing rooftop analysis states
   const [mode, setMode] =
     useState<SegmentationMode>("ai");
 
@@ -60,6 +62,13 @@ export default function RoofAnalyzer({
   const [usablePercentage, setUsablePercentage] =
     useState("70");
 
+  // New obstacle detection states
+  const [detectObstacles, setDetectObstacles] =
+    useState(false);
+
+  const [contrastThreshold, setContrastThreshold] =
+    useState(22);
+
   const [loading, setLoading] =
     useState(false);
 
@@ -70,13 +79,20 @@ export default function RoofAnalyzer({
     useRef<AbortController | null>(null);
 
 
-  // Cancel an unfinished request when
-  // the component is removed.
+  // Cancel unfinished requests when removed.
   useEffect(() => {
     return () => requestRef.current?.abort();
   }, []);
 
 
+  // Invalidate results when settings change.
+  function clearResult() {
+    onResult(null);
+    setError("");
+  }
+
+
+  // Convert displayed image coordinates.
   function handleImageClick(
     event: MouseEvent<HTMLImageElement>
   ) {
@@ -92,8 +108,6 @@ export default function RoofAnalyzer({
     const rect =
       image.getBoundingClientRect();
 
-    // Convert browser coordinates into
-    // original image pixel coordinates.
     const x = Math.max(
       0,
       Math.min(
@@ -127,8 +141,7 @@ export default function RoofAnalyzer({
       ]);
     }
 
-    onResult(null);
-    setError("");
+    clearResult();
   }
 
 
@@ -137,19 +150,18 @@ export default function RoofAnalyzer({
   ) {
     setMode(newMode);
     setPoints([]);
-    setError("");
-    onResult(null);
+    clearResult();
   }
 
 
   function clearSelection() {
     setPoints([]);
-    onResult(null);
-    setError("");
+    clearResult();
   }
 
 
   function selectCenter() {
+
     if (!dimensions.width || !dimensions.height) {
       return;
     }
@@ -161,15 +173,14 @@ export default function RoofAnalyzer({
       }
     ]);
 
-    onResult(null);
-    setError("");
+    clearResult();
   }
 
 
+  // Call rooftop analysis API.
   async function handleAnalyze() {
 
-    setError("");
-    onResult(null);
+    clearResult();
 
     const scale = Number(metersPerPixel);
 
@@ -179,9 +190,11 @@ export default function RoofAnalyzer({
       !Number.isFinite(scale) ||
       scale <= 0
     ) {
+
       setError(
         "Please enter a valid positive image scale."
       );
+
       return;
     }
 
@@ -191,29 +204,29 @@ export default function RoofAnalyzer({
       percentage <= 0 ||
       percentage > 100
     ) {
+
       setError(
-        "Usable roof percentage must be between 0 and 100."
+        "Usable percentage must be between 0 and 100."
       );
+
       return;
     }
 
-    if (
-      mode === "ai" &&
-      points.length !== 1
-    ) {
+    if (mode === "ai" && points.length !== 1) {
+
       setError(
         "Click a point inside the rooftop."
       );
+
       return;
     }
 
-    if (
-      mode === "manual" &&
-      points.length < 3
-    ) {
+    if (mode === "manual" && points.length < 3) {
+
       setError(
         "Select at least three rooftop corners."
       );
+
       return;
     }
 
@@ -232,6 +245,11 @@ export default function RoofAnalyzer({
           points,
           metersPerPixel: scale,
           usablePercentage: percentage,
+
+          // New obstacle detection parameters
+          detectObstacles,
+          obstacleContrastThreshold:
+            contrastThreshold,
         },
         controller.signal
       );
@@ -243,6 +261,7 @@ export default function RoofAnalyzer({
     } catch (err) {
 
       if (!controller.signal.aborted) {
+
         setError(
           err instanceof Error
             ? err.message
@@ -267,28 +286,82 @@ export default function RoofAnalyzer({
         : points.length >= 3
     );
 
-
   const markerSize = Math.max(
     4,
     dimensions.width / 150
   );
 
+  const obstaclesEnabled =
+    result?.obstacle_detection?.enabled === true;
+
+
+  // Standard result cards
+  const metrics = result
+    ? [
+        {
+          label: "Total Roof Area",
+          value:
+            `${result.area.total_roof_area_m2.toLocaleString()} m²`,
+          color: "text-slate-900",
+        },
+        ...(obstaclesEnabled
+          ? [
+              {
+                label: "Potential Obstacle Area",
+                value:
+                  `${(result.area.obstacle_area_m2 ?? 0).toLocaleString()} m²`,
+                color: "text-orange-600",
+              },
+              {
+                label: "Remaining Roof Area",
+                value:
+                  `${(result.area.remaining_roof_area_m2 ?? 0).toLocaleString()} m²`,
+                color: "text-slate-900",
+              },
+            ]
+          : []),
+        {
+          label: "Usable Roof Area",
+          value:
+            `${result.area.usable_roof_area_m2.toLocaleString()} m²`,
+          color: "text-emerald-700",
+        },
+        {
+          label: "Detected Roof Pixels",
+          value:
+            result.area.roof_pixels.toLocaleString(),
+          color: "text-slate-900",
+        },
+        {
+          label: "Segmentation Method",
+          value:
+            result.segmentation_mode === "ai"
+              ? "MobileSAM"
+              : "Manual",
+          color: "text-slate-900",
+        },
+      ]
+    : [];
+
 
   return (
+
     <div className="mt-6 space-y-6">
 
       {/* Image and analysis controls */}
       <div className="grid gap-6 lg:grid-cols-[1.8fr_1fr]">
 
-        {/* Interactive image */}
+        {/* Interactive rooftop image */}
         <div className="min-w-0">
 
           <div className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-600">
+
             <MousePointer2 size={16} />
 
             {mode === "ai"
               ? "Click inside the rooftop"
               : "Click roof corners in sequence"}
+
           </div>
 
           <div className="relative mx-auto w-fit max-w-full overflow-hidden rounded-xl">
@@ -312,8 +385,9 @@ export default function RoofAnalyzer({
               }`}
             />
 
-            {/* Selection markers */}
+            {/* AI point and manual polygon markers */}
             {dimensions.width > 0 && (
+
               <svg
                 className="pointer-events-none absolute inset-0 h-full w-full"
                 viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
@@ -323,6 +397,7 @@ export default function RoofAnalyzer({
 
                 {mode === "manual" &&
                   points.length >= 3 && (
+
                     <polygon
                       points={points
                         .map((p) => `${p.x},${p.y}`)
@@ -335,6 +410,7 @@ export default function RoofAnalyzer({
 
                 {mode === "manual" &&
                   points.length === 2 && (
+
                     <polyline
                       points={points
                         .map((p) => `${p.x},${p.y}`)
@@ -346,6 +422,7 @@ export default function RoofAnalyzer({
                   )}
 
                 {points.map((point, index) => (
+
                   <g key={index}>
 
                     <circle
@@ -362,6 +439,7 @@ export default function RoofAnalyzer({
                     />
 
                     {mode === "manual" && (
+
                       <text
                         x={point.x}
                         y={point.y - markerSize - 4}
@@ -374,13 +452,17 @@ export default function RoofAnalyzer({
                       >
                         {index + 1}
                       </text>
+
                     )}
 
                   </g>
+
                 ))}
 
               </svg>
+
             )}
+
           </div>
 
           {/* Image information */}
@@ -421,49 +503,50 @@ export default function RoofAnalyzer({
             </button>
 
             {mode === "ai" && (
+
               <button
                 type="button"
-                disabled={
-                  loading || !dimensions.width
-                }
+                disabled={loading || !dimensions.width}
                 onClick={selectCenter}
                 className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium disabled:opacity-50"
               >
                 Select Image Center
               </button>
+
             )}
 
             {mode === "manual" && (
+
               <button
                 type="button"
-                disabled={
-                  loading || points.length === 0
-                }
+                disabled={loading || points.length === 0}
                 onClick={() => {
                   setPoints((previous) =>
                     previous.slice(0, -1)
                   );
-                  onResult(null);
-                  setError("");
+                  clearResult();
                 }}
                 className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium disabled:opacity-50"
               >
                 <Undo2 size={14} />
                 Undo Point
               </button>
+
             )}
+
           </div>
+
         </div>
 
 
-        {/* Configuration panel */}
+        {/* Analysis configuration */}
         <div className="space-y-5 rounded-xl border border-slate-200 bg-slate-50 p-5">
 
           <h4 className="font-semibold">
             Analysis Settings
           </h4>
 
-          {/* Segmentation mode */}
+          {/* Segmentation method */}
           <div>
 
             <p className="mb-2 text-sm font-medium">
@@ -503,11 +586,15 @@ export default function RoofAnalyzer({
             </div>
 
             <p className="mt-2 text-xs leading-relaxed text-slate-500">
+
               {mode === "ai"
                 ? "MobileSAM identifies the roof boundary using your selected point."
                 : "Select rooftop corners in clockwise or counterclockwise order."}
+
             </p>
+
           </div>
+
 
           {/* Image scale */}
           <div>
@@ -528,8 +615,10 @@ export default function RoofAnalyzer({
               disabled={loading}
               value={metersPerPixel}
               onChange={(event) => {
-                setMetersPerPixel(event.target.value);
-                onResult(null);
+                setMetersPerPixel(
+                  event.target.value
+                );
+                clearResult();
               }}
               className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-600"
             />
@@ -538,22 +627,28 @@ export default function RoofAnalyzer({
               Default 0.2 is a demonstration assumption.
               Use a calibrated scale for real measurements.
             </p>
+
           </div>
+
 
           {/* Usable roof percentage */}
           <div>
 
             <div className="flex items-center justify-between">
+
               <label
                 htmlFor="usable-roof"
                 className="text-sm font-medium"
               >
-                Usable Roof Area
+                {detectObstacles
+                  ? "Remaining Area Utilization"
+                  : "Usable Roof Area"}
               </label>
 
               <span className="font-semibold text-emerald-700">
                 {usablePercentage}%
               </span>
+
             </div>
 
             <input
@@ -568,7 +663,7 @@ export default function RoofAnalyzer({
                 setUsablePercentage(
                   event.target.value
                 );
-                onResult(null);
+                clearResult();
               }}
               className="mt-3 w-full accent-emerald-600"
             />
@@ -578,12 +673,114 @@ export default function RoofAnalyzer({
               <span>100%</span>
             </div>
 
-            <p className="mt-2 text-xs leading-relaxed text-slate-500">
-              An estimated allowance for equipment,
-              spacing and other rooftop constraints.
+            <p className="mt-2 text-xs text-slate-500">
+
+              {detectObstacles
+                ? "Additional allowance for spacing, access and constraints after subtracting potential obstacles."
+                : "Estimated allowance for equipment, spacing and other rooftop constraints."}
+
             </p>
 
           </div>
+
+
+          {/* NEW: Obstacle detection controls */}
+          <div className="space-y-4 border-t border-slate-200 pt-5">
+
+            <label className="flex cursor-pointer items-center justify-between gap-3">
+
+              <div>
+                <p className="text-sm font-semibold">
+                  Automatic Obstacle Detection
+                </p>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  OpenCV-based candidate detection
+                </p>
+              </div>
+
+              <input
+                type="checkbox"
+                checked={detectObstacles}
+                disabled={loading}
+                onChange={(event) => {
+                  setDetectObstacles(
+                    event.target.checked
+                  );
+                  clearResult();
+                }}
+                className="h-5 w-5 accent-emerald-600"
+              />
+
+            </label>
+
+            {detectObstacles && (
+
+              <>
+
+                <div>
+
+                  <div className="flex items-center justify-between">
+
+                    <label
+                      htmlFor="obstacle-threshold"
+                      className="text-sm font-medium"
+                    >
+                      Contrast Threshold
+                    </label>
+
+                    <span className="font-semibold text-emerald-700">
+                      {contrastThreshold}
+                    </span>
+
+                  </div>
+
+                  <input
+                    id="obstacle-threshold"
+                    type="range"
+                    min="10"
+                    max="40"
+                    step="1"
+                    disabled={loading}
+                    value={contrastThreshold}
+                    onChange={(event) => {
+                      setContrastThreshold(
+                        Number(event.target.value)
+                      );
+                      clearResult();
+                    }}
+                    className="mt-3 w-full accent-emerald-600"
+                  />
+
+                  <div className="flex justify-between text-xs text-slate-500">
+                    <span>More sensitive</span>
+                    <span>Conservative</span>
+                  </div>
+
+                </div>
+
+                <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">
+
+                  <Info
+                    size={16}
+                    className="shrink-0"
+                  />
+
+                  <p>
+                    Potential equipment and obstructions
+                    are detected using image contrast.
+                    Some obstacles may be missed or
+                    incorrectly identified.
+                  </p>
+
+                </div>
+
+              </>
+
+            )}
+
+          </div>
+
 
           {/* Analyze button */}
           <button
@@ -592,65 +789,94 @@ export default function RoofAnalyzer({
             onClick={handleAnalyze}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
           >
+
             {loading ? (
+
               <>
                 <Loader2
                   size={20}
                   className="animate-spin"
                 />
+
                 Analyzing Rooftop...
               </>
+
             ) : (
+
               <>
                 <ScanLine size={20} />
                 Analyze Rooftop
               </>
+
             )}
+
           </button>
 
           {loading && (
+
             <p className="text-center text-xs text-slate-500">
               Please wait while the backend processes
               your image.
             </p>
+
           )}
 
         </div>
+
       </div>
 
 
       {/* Error message */}
       {error && (
+
         <div
           role="alert"
           className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700"
         >
           {error}
         </div>
+
       )}
 
 
-      {/* Rooftop results */}
+      {/* Analysis results */}
       {result && (
 
         <section className="space-y-5 rounded-xl border border-emerald-200 bg-emerald-50/30 p-5">
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
 
-            <CheckCircle2
-              className="text-emerald-600"
-              size={24}
-            />
+            <div className="flex items-center gap-2">
 
-            <h4 className="text-lg font-semibold">
-              Rooftop Analysis Complete
-            </h4>
+              <CheckCircle2
+                className="text-emerald-600"
+                size={24}
+              />
+
+              <h4 className="text-lg font-semibold">
+                Rooftop Analysis Complete
+              </h4>
+
+            </div>
+
+            {obstaclesEnabled && (
+
+              <span className="rounded-full bg-orange-100 px-3 py-1 text-sm font-medium text-orange-700">
+
+                {result.obstacle_detection?.candidate_count}
+                {" "}candidate regions
+
+              </span>
+
+            )}
 
           </div>
 
+          {/* Original image and segmentation result */}
           <div className="grid items-start gap-4 md:grid-cols-2">
 
             <div>
+
               <p className="mb-2 text-sm font-medium">
                 Original Image
               </p>
@@ -661,71 +887,132 @@ export default function RoofAnalyzer({
                 alt="Original rooftop"
                 className="w-full rounded-lg"
               />
+
             </div>
 
             <div>
+
               <p className="mb-2 text-sm font-medium">
-                Segmentation Result
+                {obstaclesEnabled
+                  ? "Roof and Obstacle Candidates"
+                  : "Segmentation Result"}
               </p>
 
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={result.overlay_image}
-                alt="Detected rooftop segmentation overlay"
+                alt="Rooftop analysis visualization"
                 className="w-full rounded-lg"
               />
+
+              {/* Segmentation legend */}
+              <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-600">
+
+                <div className="flex items-center gap-2">
+                  <span className="h-3 w-3 rounded-sm bg-emerald-500" />
+                  Detected rooftop
+                </div>
+
+                {obstaclesEnabled && (
+
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded-sm bg-orange-500" />
+                    Potential obstacles
+                  </div>
+
+                )}
+
+              </div>
+
             </div>
 
           </div>
 
-          {/* Area metrics */}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {/* Area metric cards */}
+          <div className={`grid gap-3 sm:grid-cols-2 ${
+            obstaclesEnabled
+              ? "xl:grid-cols-3"
+              : "xl:grid-cols-4"
+          }`}>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs text-slate-500">
-                Total Roof Area
-              </p>
+            {metrics.map((metric) => (
 
-              <p className="mt-2 text-xl font-bold">
-                {result.area.total_roof_area_m2.toLocaleString()} m²
-              </p>
-            </div>
+              <div
+                key={metric.label}
+                className="rounded-xl border border-slate-200 bg-white p-4"
+              >
 
-            <div className="rounded-xl border border-emerald-200 bg-white p-4">
-              <p className="text-xs text-slate-500">
-                Usable Roof Area
-              </p>
+                <p className="text-xs text-slate-500">
+                  {metric.label}
+                </p>
 
-              <p className="mt-2 text-xl font-bold text-emerald-700">
-                {result.area.usable_roof_area_m2.toLocaleString()} m²
-              </p>
-            </div>
+                <p className={`mt-2 text-xl font-bold ${metric.color}`}>
+                  {metric.value}
+                </p>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs text-slate-500">
-                Detected Roof Pixels
-              </p>
+              </div>
 
-              <p className="mt-2 text-xl font-bold">
-                {result.area.roof_pixels.toLocaleString()}
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs text-slate-500">
-                Segmentation Method
-              </p>
-
-              <p className="mt-2 text-xl font-bold">
-                {result.segmentation_mode === "ai"
-                  ? "MobileSAM"
-                  : "Manual"}
-              </p>
-            </div>
+            ))}
 
           </div>
 
-          {/* Assumptions */}
+
+          {/* NEW: Obstacle area breakdown */}
+          {obstaclesEnabled && (
+
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+
+              <div className="flex items-center justify-between gap-3">
+
+                <h5 className="font-semibold">
+                  Potential Obstacle Coverage
+                </h5>
+
+                <span className="font-semibold text-orange-600">
+                  {result.area.obstacle_percentage ?? 0}%
+                </span>
+
+              </div>
+
+              <div className="flex h-4 overflow-hidden rounded-full bg-slate-200">
+
+                <div
+                  className="bg-orange-500"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      result.area.obstacle_percentage ?? 0
+                    )}%`,
+                  }}
+                />
+
+                <div className="flex-1 bg-emerald-500" />
+
+              </div>
+
+              <div className="flex justify-between text-xs text-slate-500">
+
+                <span>
+                  Potential obstacle area
+                </span>
+
+                <span>
+                  Remaining rooftop area
+                </span>
+
+              </div>
+
+              <p className="text-xs text-slate-500">
+                Contrast threshold used:{" "}
+                {result.obstacle_detection?.contrast_threshold}
+              </p>
+
+            </div>
+
+          )}
+
+
+          {/* Assumptions and limitations */}
           <div className="flex items-start gap-2 rounded-lg bg-white p-3 text-xs leading-relaxed text-slate-600">
 
             <Info
@@ -734,19 +1021,62 @@ export default function RoofAnalyzer({
             />
 
             <p>
+
               Estimated using an image scale of{" "}
               {result.area.meters_per_pixel} m/pixel
-              and an assumed usable roof percentage
-              of {result.area.usable_percentage}%.
-              Rooftop obstacles are not individually
-              detected or excluded.
+              and a utilization percentage of{" "}
+              {result.area.usable_percentage}%.
+
+              {obstaclesEnabled
+                ? " The utilization percentage is applied after excluding candidate obstacle footprints."
+                : " Rooftop obstacles have not been individually excluded."}
+
             </p>
 
           </div>
 
+
+          {/* NEW: Obstacle review warning */}
+          {obstaclesEnabled && (
+
+            <div className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+
+              <AlertTriangle
+                size={20}
+                className="shrink-0"
+              />
+
+              <div>
+
+                <p className="font-semibold">
+                  Review Candidate Obstacles
+                </p>
+
+                <p className="mt-1 text-xs leading-relaxed">
+
+                  Detected regions are heuristic
+                  approximations, not verified equipment
+                  boundaries. Some structures may be
+                  missed, while others may include
+                  shadows or background roof areas.
+
+                  Review the overlay before continuing.
+                  Adjust the threshold or disable
+                  detection if the results are unsuitable.
+
+                </p>
+
+              </div>
+
+            </div>
+
+          )}
+
         </section>
+
       )}
 
     </div>
+
   );
 }
