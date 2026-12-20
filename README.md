@@ -40,20 +40,26 @@ development in the renewable energy industry.
 - Configurable image scale and usable rooftop percentage.
 - Estimated total and usable rooftop area.
 
-### Automatic Rooftop Obstacle Detection
+### Automatic and Manual Rooftop Obstacle Detection
 
 - Optional OpenCV-based detection of potential obstructions within the rooftop mask.
 - Multi-scale morphological top-hat and black-hat operations to identify
   bright and dark contrast regions.
 - Contour filtering and approximate bounding-region footprints.
 - Adjustable contrast threshold (10–40, default 22).
-- Green rooftop overlay and orange potential-obstacle overlay.
+- Green rooftop overlay, orange automatic candidates, and blue manual regions.
+- Human-in-the-loop correction: review automatic results and add missed
+  obstacles by clicking two opposite corners of a rectangle.
+- Undo or clear manual selections and re-analyze the rooftop.
+- Automatic-only, manual-only, hybrid, and disabled obstacle modes.
+- Binary mask union prevents double-counting overlapping regions; each
+  obstacle footprint is restricted to the selected roof.
 - Obstacle coverage, candidate count, and remaining area estimates.
 - Obstacle-aware solar sizing with user review of candidate regions.
 
-Obstacle detection is a classical computer vision heuristic, not a trained
-equipment classifier. It is disabled by default and can be enabled for either
-AI or manual rooftop segmentation.
+Automatic obstacle detection is a classical computer vision heuristic, not
+a trained equipment classifier. It is disabled by default. Automatic and
+manual obstacle selections work with either AI or manual rooftop segmentation.
 
 ### Electricity Bill Intelligence
 
@@ -83,7 +89,7 @@ AI or manual rooftop segmentation.
 
 ```mermaid
 flowchart LR
-    A[Upload Rooftop] --> B[Analyze Rooftop and Review Optional Obstacles]
+    A[Upload Rooftop] --> B[Analyze Rooftop and Review or Add Obstacles]
     B --> C[Upload Electricity Bill]
     C --> D[Review Extracted Data]
     D --> E[Solar Feasibility Results]
@@ -107,8 +113,12 @@ flowchart TD
     F --> Q[Rooftop Mask]
     G --> Q
     Q --> P[Optional OpenCV Obstacle Detection]
+    Q --> R[Manual Obstacle Rectangle Mask]
+    A --> R
+    P --> S[Union of Optional Obstacle Masks]
+    R --> S
     Q --> H[Roof Area Calculation]
-    P --> H
+    S --> H
 
     D --> I[PyMuPDF]
     D --> J[Tesseract OCR]
@@ -164,7 +174,7 @@ commercial rooftop image and a synthetic monthly electricity bill.
 | Allocated panel area | 2.5 m² |
 | Annual solar yield | 1,200 kWh/kW |
 
-### Rooftop Analysis and Solar System Comparison
+### Rooftop Analysis and Solar System Comparison (Automatic Detection)
 
 | Metric | Obstacle Detection Disabled | Obstacle Detection Enabled |
 |---|---:|---:|
@@ -188,7 +198,9 @@ area without obstacle detection and 33.91% with obstacle detection.
 
 These results demonstrate the downstream impact of the optional
 obstacle detection stage. Candidate regions are not verified individual
-objects. Both scenarios use the same illustrative image scale and system
+objects. Manual selections can further reduce usable area when they cover previously
+unexcluded roof pixels; no manual regions are included in this baseline table.
+Both scenarios use the same illustrative image scale and system
 assumptions; the results are not certified engineering calculations.
 
 ## Project Structure
@@ -214,6 +226,7 @@ SolarLens-AI/
 │   │   ├── test_area_calculator.py
 │   │   ├── test_bill_parser.py
 │   │   ├── test_obstacle_detector.py
+│   │   ├── test_manual_obstacle_selection.py
 │   │   └── test_solar_assessment.py
 │   ├── app.py
 │   ├── config.py
@@ -428,7 +441,23 @@ Optional parameters for both modes:
 | Parameter | Default | Description |
 |---|---|---|
 | `detect_obstacles` | `false` | Enable heuristic obstacle detection using `true`. |
-| `obstacle_contrast_threshold` | `22` | Integer contrast threshold from 10 to 40 when detection is enabled. |
+| `obstacle_contrast_threshold` | `22` | Integer contrast threshold from 10 to 40 when automatic detection is enabled. |
+| `manual_obstacles` | `[]` | JSON array of up to 100 rectangles in original-image pixel coordinates. |
+
+A rectangle is represented as:
+
+```json
+[
+  {"x": 310, "y": 175, "width": 45, "height": 20}
+]
+```
+
+Coordinates and dimensions must be integers, with positive dimensions and
+image-bounded rectangles. Rectangles wholly outside the roof are rejected;
+partially outside selections are clipped to the roof mask. Set
+`detect_obstacles=true` and include manual rectangles for hybrid mode,
+or leave automatic detection disabled for manual-only obstacle selection.
+The frontend sends both settings when re-analyzing the roof.
 
 Example AI-mode request from the backend directory (place an authorized
 rooftop image at the indicated local path and choose a point inside its roof):
@@ -454,7 +483,12 @@ summary, and a PNG overlay encoded as a data URI. The
 includes candidate count, candidate bounding regions, method, and review
 status; the contrast threshold is reported when detection is enabled.
 Candidate regions use original-image pixel coordinates (`x`, `y`,
-`width`, `height`).
+`width`, `height`). Additional response fields include
+`automatic_enabled`, `automatic_candidate_count`,
+`automatic_candidate_regions`, `manual_region_count`, and `manual_regions`.
+The method is `opencv_multiscale_morphology`, `manual_rectangles`,
+`hybrid`, or null. The total candidate count is a count of regions,
+not a verified count of individual physical obstacles.
 
 When detection is enabled, the `area` object additionally reports
 `obstacle_pixels`, `obstacle_area_m2`, `obstacle_percentage`,
@@ -464,12 +498,14 @@ Usable area is calculated as:
 
 ```text
 total roof area = roof pixel count × (meters per pixel)²
-potential obstacle area = in-roof obstacle pixel count × (meters per pixel)²
+combined obstacle mask = (automatic mask OR manual mask) AND roof mask
+potential obstacle area = combined obstacle pixel count × (meters per pixel)²
 remaining roof area = total roof area − potential obstacle area
 usable roof area = remaining roof area × usable percentage / 100
 ```
 
-When detection is disabled, the original roof-area calculation is used.
+When automatic detection is disabled and no manual regions are selected,
+the original roof-area calculation is used.
 The utilization percentage represents additional allowances for spacing,
 access, and other constraints when obstacle footprints are excluded.
 
@@ -514,15 +550,16 @@ cd backend
 python -m pytest tests -v
 ```
 
-### Backend Test Results
+### Backend Unit Tests
 
-| Module | Tests Passed |
+| Module | Test Cases |
 |---|---:|
 | Rooftop area calculation | 3 |
 | Electricity bill parser | 4 |
 | Obstacle detector | 6 |
+| Manual obstacle selection | 8 |
 | Solar assessment engine | 10 |
-| **Total** | **23** |
+| **Total** | **31** |
 
 Test coverage includes numerical calculations, invalid
 inputs, empty rooftop masks, conflicting bill values,
@@ -531,8 +568,11 @@ uniform rooftop imagery, bright and dark synthetic obstructions, exclusion
 of objects outside the roof, area subtraction, invalid mask dimensions,
 and disabled detection.
 
-All 23 backend tests passed in the final local regression run. These
-tests verify software behavior, not real-world obstacle detection accuracy.
+Manual selection tests cover rectangle validation, overlap handling, partial
+roof clipping, wholly outside selections, empty input, hybrid mask union,
+and invalid collections. The previous 23-test regression suite passed
+before the manual selection extension; the updated suite contains 31 tests.
+These tests verify software behavior, not real-world obstacle detection accuracy.
 
 Frontend validation commands:
 
@@ -543,13 +583,15 @@ npm run lint
 npm run build
 ```
 
-ESLint, TypeScript checking, and the frontend production build completed successfully.
+ESLint, TypeScript checking, and the frontend production build are used
+to validate the frontend after changes.
 
 The main end-to-end workflow was also manually tested
 through the browser interface, including obstacle overlays and the
 updated solar assessment dashboard. Thresholds 14, 18, 22, 26, and 30
 were also explored on the demonstration image; threshold 22 remains an
 illustrative default rather than a statistically optimized setting.
+The manual selection extension was also exercised through the interface.
 
 ## Design Decisions
 
@@ -568,9 +610,14 @@ illustrative default rather than a statistically optimized setting.
   at multiple scales; contour filtering produces candidate footprints
   within the roof mask.
 
-- Candidate footprints are combined without double-counting overlapping
-  pixels. Detection is adjustable and optional because contrast-based
-  heuristics can miss equipment or include shadows and roof texture.
+- Human-in-the-loop manual obstacle selection complements automatic detection.
+  Users can add approximate rectangular footprints for missed equipment,
+  undo or clear selections, and re-analyze before continuing.
+
+- Automatic and manual masks are combined using a logical OR operation,
+  restricted to the rooftop mask, and counted once per pixel. The same
+  area calculator and solar sizing engine are reused. The interface
+  invalidates previous results when selections change.
 
 - Direct PDF text extraction is preferred when text is available,
   with OCR used for scanned documents and images.
@@ -592,6 +639,9 @@ illustrative default rather than a statistically optimized setting.
 - Low-contrast or small structures may be missed; shadows, roof edges
   and texture may produce false detections. Candidate regions may overlap
   or represent parts of the same structure.
+- Manual rectangles are approximate, depend on user review, and may include
+  surrounding roof pixels. The current interface can add missed regions
+  but cannot remove individual false-positive automatic candidates.
 - The obstacle detector has not been validated against an annotated
   dataset of rooftop obstructions. Threshold sensitivity was explored
   on a single demonstration image.
@@ -616,7 +666,7 @@ illustrative default rather than a statistically optimized setting.
 - Automatic aerial imagery retrieval and scale calibration.
 - Train and validate a rooftop equipment detection or segmentation model
   using annotated aerial imagery.
-- Add interactive correction of individual obstacle candidates and
+- Add removal or editing of individual automatic obstacle candidates and
   location-specific shading analysis.
 - Location-specific solar system modeling.
 - Physical solar panel layout optimization.

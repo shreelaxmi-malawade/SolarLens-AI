@@ -26,7 +26,7 @@ class ObstacleDetector:
         using multiscale morphological image processing.
         """
 
-        # 1. Validate input image and mask
+        # 1. Validate image and mask
         if (
             image.ndim != 3
             or image.shape[2] != 3
@@ -69,7 +69,6 @@ class ObstacleDetector:
         ys, xs = np.where(roof_mask)
 
         roof_width = int(xs.max() - xs.min() + 1)
-
         roof_height = int(ys.max() - ys.min() + 1)
 
         roof_size = min(
@@ -86,7 +85,6 @@ class ObstacleDetector:
             cv2.COLOR_RGB2GRAY
         )
 
-        # Remove small pixel-level noise
         gray = cv2.medianBlur(gray, 3)
 
         # 4. Create multiple morphological scales
@@ -106,14 +104,14 @@ class ObstacleDetector:
                 (kernel_size, kernel_size)
             )
 
-            # Highlight bright compact structures
+            # Highlight bright structures
             top_hat = cv2.morphologyEx(
                 gray,
                 cv2.MORPH_TOPHAT,
                 kernel
             )
 
-            # Highlight dark compact structures
+            # Highlight dark structures
             black_hat = cv2.morphologyEx(
                 gray,
                 cv2.MORPH_BLACKHAT,
@@ -130,8 +128,7 @@ class ObstacleDetector:
                 local_contrast
             )
 
-        # 5. Exclude rooftop boundary pixels
-        # to reduce false detections from roof edges.
+        # 5. Exclude rooftop boundaries
         binary_roof = (
             roof_mask.astype(np.uint8) * 255
         )
@@ -153,7 +150,7 @@ class ObstacleDetector:
             borderValue=0
         )
 
-        # 6. Threshold the local contrast map
+        # 6. Threshold local contrast
         _, candidates = cv2.threshold(
             contrast_map,
             contrast_threshold,
@@ -199,8 +196,8 @@ class ObstacleDetector:
 
         for contour in contours:
 
-            x, y, width, height = (
-                cv2.boundingRect(contour)
+            x, y, width, height = cv2.boundingRect(
+                contour
             )
 
             bounding_area = width * height
@@ -208,7 +205,6 @@ class ObstacleDetector:
             if width < 4 or height < 4:
                 continue
 
-            # Remove very small or very large regions
             if not min_area <= bounding_area <= max_area:
                 continue
 
@@ -217,7 +213,6 @@ class ObstacleDetector:
                 height / width
             )
 
-            # Reject highly elongated regions
             if aspect_ratio > 6.5:
                 continue
 
@@ -231,12 +226,10 @@ class ObstacleDetector:
                 / bounding_area
             )
 
-            # Reject sparse candidate regions
             if pixel_density < 0.10:
                 continue
 
-            # Approximate the obstacle footprint
-            # using its bounding rectangle.
+            # Approximate obstacle footprint
             obstacle_mask[
                 y:y + height,
                 x:x + width
@@ -249,22 +242,134 @@ class ObstacleDetector:
                 "height": int(height)
             })
 
-        # 9. Ensure candidates remain on the rooftop
+        # 9. Restrict detected obstacles to rooftop
         obstacle_mask &= roof_mask
-
         obstacle_mask &= inner_roof.astype(bool)
 
         return obstacle_mask, candidate_regions
 
     @staticmethod
+    def manual_obstacle_mask(
+        roof_mask,
+        rectangles
+    ):
+        """
+        Convert manually selected rectangles into
+        a binary obstacle mask.
+
+        Rectangles use original image coordinates.
+        Overlapping rectangles are counted only once.
+        Portions outside the rooftop are excluded.
+        """
+
+        roof = np.asarray(
+            roof_mask,
+            dtype=bool
+        )
+
+        if roof.ndim != 2:
+            raise ValueError(
+                "Rooftop mask must be two-dimensional."
+            )
+
+        if (
+            not isinstance(rectangles, list)
+            or len(rectangles) > 100
+        ):
+            raise ValueError(
+                "Manual obstacles must be a list "
+                "of at most 100 rectangles."
+            )
+
+        height, width = roof.shape
+
+        manual_mask = np.zeros_like(
+            roof,
+            dtype=bool
+        )
+
+        accepted_regions = []
+
+        for rectangle in rectangles:
+
+            if not isinstance(rectangle, dict):
+                raise ValueError(
+                    "Each manual obstacle must be a rectangle."
+                )
+
+            keys = (
+                "x",
+                "y",
+                "width",
+                "height"
+            )
+
+            if any(
+                type(rectangle.get(key)) is not int
+                for key in keys
+            ):
+                raise ValueError(
+                    "Manual obstacle coordinates must be integers."
+                )
+
+            x, y, w, h = (
+                rectangle[key]
+                for key in keys
+            )
+
+            # Validate image boundaries
+            if (
+                x < 0
+                or y < 0
+                or w <= 0
+                or h <= 0
+                or x + w > width
+                or y + h > height
+            ):
+                raise ValueError(
+                    "Manual obstacle rectangle is "
+                    "outside the image or empty."
+                )
+
+            roof_region = roof[
+                y:y + h,
+                x:x + w
+            ]
+
+            # Reject objects entirely outside rooftop
+            if not np.any(roof_region):
+                raise ValueError(
+                    "A manual obstacle lies entirely "
+                    "outside the selected rooftop."
+                )
+
+            # Union with existing manually selected regions
+            manual_mask[
+                y:y + h,
+                x:x + w
+            ] |= roof_region
+
+            accepted_regions.append({
+                "x": x,
+                "y": y,
+                "width": w,
+                "height": h
+            })
+
+        return manual_mask, accepted_regions
+
+    @staticmethod
     def add_obstacle_overlay(
         image,
         roof_overlay,
-        obstacle_mask
+        obstacle_mask,
+        color=(255, 127, 0)
     ):
         """
-        Add an orange obstacle overlay to the existing
-        green rooftop segmentation visualization.
+        Add a colored obstacle overlay.
+
+        Orange: automatically detected obstacles.
+        Blue: manually selected obstacles.
         """
 
         overlay = roof_overlay.copy()
@@ -274,12 +379,11 @@ class ObstacleDetector:
             dtype=bool
         )
 
-        # RGB orange color
-        orange = np.array([255, 127, 0])
+        rgb = np.array(color)
 
         overlay[obstacle_mask] = (
             0.35 * image[obstacle_mask]
-            + 0.65 * orange
+            + 0.65 * rgb
         ).astype(np.uint8)
 
         binary_mask = (
@@ -296,7 +400,7 @@ class ObstacleDetector:
             overlay,
             contours,
             -1,
-            (255, 127, 0),
+            color,
             2
         )
 
