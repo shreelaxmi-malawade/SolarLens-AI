@@ -1,13 +1,11 @@
 import type {
   RoofAnalysisRequest,
   RoofAnalysisResult,
-} from "@/types";
-
-import type { BillAnalysisResult } from "@/types";
-import type {
+  BillAnalysisResult,
   SolarAssessmentRequest,
   SolarAssessmentResult,
 } from "@/types";
+
 
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ||
@@ -15,7 +13,9 @@ export const API_BASE_URL =
 
 
 export async function checkBackendHealth(): Promise<boolean> {
+
   try {
+
     const response = await fetch(
       `${API_BASE_URL}/api/health`,
       {
@@ -24,10 +24,14 @@ export async function checkBackendHealth(): Promise<boolean> {
     );
 
     return response.ok;
+
   } catch {
+
     return false;
+
   }
 }
+
 
 export async function analyzeRoof(
   request: RoofAnalysisRequest,
@@ -36,9 +40,15 @@ export async function analyzeRoof(
 
   const formData = new FormData();
 
-  formData.append("image", request.image);
+  formData.append(
+    "image",
+    request.image
+  );
 
-  formData.append("mode", request.mode);
+  formData.append(
+    "mode",
+    request.mode
+  );
 
   formData.append(
     "meters_per_pixel",
@@ -50,7 +60,7 @@ export async function analyzeRoof(
     String(request.usablePercentage)
   );
 
-  // Obstacle detection configuration
+  // Automatic obstacle configuration
   formData.append(
     "detect_obstacles",
     String(request.detectObstacles ?? false)
@@ -61,13 +71,23 @@ export async function analyzeRoof(
     String(request.obstacleContrastThreshold ?? 22)
   );
 
-  // AI segmentation coordinates
+  // Manual obstacle rectangles
+  formData.append(
+    "manual_obstacles",
+    JSON.stringify(
+      request.manualObstacles ?? []
+    )
+  );
+
+  // AI rooftop segmentation
   if (request.mode === "ai") {
 
     if (request.points.length === 0) {
+
       throw new Error(
         "Please select a point inside the rooftop."
       );
+
     }
 
     formData.append(
@@ -82,21 +102,27 @@ export async function analyzeRoof(
 
   } else {
 
-    // Manual polygon segmentation
+    // Manual rooftop polygon
     if (request.points.length < 3) {
+
       throw new Error(
         "Please select at least three polygon points."
       );
+
     }
 
     const polygon = request.points.map(
-      (point) => [point.x, point.y]
+      (point) => [
+        point.x,
+        point.y
+      ]
     );
 
     formData.append(
       "points",
       JSON.stringify(polygon)
     );
+
   }
 
   const response = await fetch(
@@ -113,13 +139,16 @@ export async function analyzeRoof(
   );
 
   if (!response.ok || !data?.success) {
+
     throw new Error(
       data?.error ||
       `Rooftop analysis failed (${response.status}).`
     );
+
   }
 
   return data as RoofAnalysisResult;
+
 }
 
 
@@ -130,7 +159,10 @@ export async function analyzeBill(
 
   const formData = new FormData();
 
-  formData.append("bill", file);
+  formData.append(
+    "bill",
+    file
+  );
 
   const response = await fetch(
     `${API_BASE_URL}/api/analyze-bill`,
@@ -146,14 +178,18 @@ export async function analyzeBill(
   );
 
   if (!response.ok || !data?.success) {
+
     throw new Error(
       data?.error ||
       `Bill analysis failed (${response.status}).`
     );
+
   }
 
   return data as BillAnalysisResult;
+
 }
+
 
 export async function generateSolarAssessment(
   request: SolarAssessmentRequest,
@@ -164,10 +200,13 @@ export async function generateSolarAssessment(
     `${API_BASE_URL}/api/solar-assessment`,
     {
       method: "POST",
+
       headers: {
         "Content-Type": "application/json",
       },
+
       body: JSON.stringify(request),
+
       signal,
     }
   );
@@ -177,11 +216,14 @@ export async function generateSolarAssessment(
   );
 
   if (!response.ok || !data?.success) {
+
     throw new Error(
       data?.error ||
       `Solar assessment failed (${response.status}).`
     );
+
   }
 
   return data.assessment as SolarAssessmentResult;
+
 }

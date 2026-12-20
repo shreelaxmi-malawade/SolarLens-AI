@@ -2,6 +2,8 @@ import base64
 import io
 import json
 
+import numpy as np
+
 from flask import Blueprint, request, jsonify
 from PIL import Image
 
@@ -35,10 +37,14 @@ def analyze_roof():
         image_file = request.files["image"]
 
         if not image_file.filename:
-            raise ValueError("No image selected.")
+            raise ValueError(
+                "No image selected."
+            )
 
-        # 2. Load and preprocess uploaded image
-        image = ImagePreprocessor.load_image(image_file)
+        # 2. Load and preprocess image
+        image = ImagePreprocessor.load_image(
+            image_file
+        )
 
         height, width = image.shape[:2]
 
@@ -47,10 +53,16 @@ def analyze_roof():
         )
 
         usable_percentage = float(
-            request.form.get("usable_percentage", 70)
+            request.form.get(
+                "usable_percentage",
+                70
+            )
         )
 
-        mode = request.form.get("mode", "ai")
+        mode = request.form.get(
+            "mode",
+            "ai"
+        )
 
         # 3. Perform rooftop segmentation
         if mode == "ai":
@@ -78,35 +90,38 @@ def analyze_roof():
             mask_score = None
 
         else:
-            raise ValueError("Invalid segmentation mode.")
+            raise ValueError(
+                "Invalid segmentation mode."
+            )
 
-        # 4. Read optional obstacle detection setting
+        # 4. Read automatic obstacle configuration
         obstacle_setting = request.form.get(
             "detect_obstacles",
             "false"
         ).strip().lower()
 
         if obstacle_setting not in [
-            "true", "false", "1", "0"
+            "true",
+            "false",
+            "1",
+            "0"
         ]:
             raise ValueError(
                 "detect_obstacles must be true or false."
             )
 
         detect_obstacles = obstacle_setting in [
-            "true", "1"
+            "true",
+            "1"
         ]
 
-        obstacle_mask = None
-
-        candidate_regions = []
-
+        automatic_mask = None
+        automatic_regions = []
         contrast_threshold = None
 
-        # 5. Detect potential rooftop obstacles
+        # 5. Automatic obstacle detection
         if detect_obstacles:
 
-            # Read configurable contrast threshold
             contrast_threshold = int(
                 request.form.get(
                     "obstacle_contrast_threshold",
@@ -114,15 +129,13 @@ def analyze_roof():
                 )
             )
 
-            # Validate threshold
             if not 10 <= contrast_threshold <= 40:
                 raise ValueError(
-                    "Obstacle contrast threshold must be "
-                    "between 10 and 40."
+                    "Obstacle contrast threshold must "
+                    "be between 10 and 40."
                 )
 
-            # Run obstacle candidate detection
-            obstacle_mask, candidate_regions = (
+            automatic_mask, automatic_regions = (
                 ObstacleDetector.detect_obstacles(
                     image,
                     mask,
@@ -130,50 +143,144 @@ def analyze_roof():
                 )
             )
 
-        # 6. Calculate rooftop area
-        area_results = AreaCalculator.calculate_roof_area(
-            mask,
-            meters_per_pixel,
-            usable_percentage,
-            obstacle_mask=obstacle_mask
+        # 6. Read manually selected obstacles
+        manual_rectangles = json.loads(
+            request.form.get(
+                "manual_obstacles",
+                "[]"
+            )
         )
 
-        # 7. Generate green rooftop visualization
+        manual_mask, manual_regions = (
+            ObstacleDetector.manual_obstacle_mask(
+                mask,
+                manual_rectangles
+            )
+        )
+
+        # 7. Combine automatic and manual masks
+        obstacle_mask = automatic_mask
+
+        if manual_regions:
+
+            if automatic_mask is None:
+
+                obstacle_mask = manual_mask
+
+            else:
+
+                obstacle_mask = np.logical_or(
+                    automatic_mask,
+                    manual_mask
+                )
+
+        obstacles_enabled = (
+            detect_obstacles
+            or bool(manual_regions)
+        )
+
+        # 8. Calculate rooftop area
+        area_results = (
+            AreaCalculator.calculate_roof_area(
+                mask,
+                meters_per_pixel,
+                usable_percentage,
+                obstacle_mask=obstacle_mask
+            )
+        )
+
+        # 9. Generate green rooftop visualization
         overlay = segmenter.create_overlay(
             image,
             mask
         )
 
-        # 8. Add orange obstacle visualization
+        # Orange: automatic obstacle regions
         if detect_obstacles:
 
-            overlay = ObstacleDetector.add_obstacle_overlay(
-                image,
-                overlay,
-                obstacle_mask
+            overlay = (
+                ObstacleDetector.add_obstacle_overlay(
+                    image,
+                    overlay,
+                    automatic_mask,
+                    color=(255, 127, 0)
+                )
             )
 
-        # 9. Build obstacle detection response
+        # Blue: manually selected regions
+        if manual_regions:
+
+            overlay = (
+                ObstacleDetector.add_obstacle_overlay(
+                    image,
+                    overlay,
+                    manual_mask,
+                    color=(37, 99, 235)
+                )
+            )
+
+        # 10. Determine obstacle detection method
+        if detect_obstacles and manual_regions:
+
+            obstacle_method = "hybrid"
+
+        elif detect_obstacles:
+
+            obstacle_method = (
+                "opencv_multiscale_morphology"
+            )
+
+        elif manual_regions:
+
+            obstacle_method = "manual_rectangles"
+
+        else:
+
+            obstacle_method = None
+
+        # 11. Build structured obstacle response
         obstacle_results = {
-            "enabled": detect_obstacles,
 
-            "candidate_count": len(candidate_regions),
+            "enabled": obstacles_enabled,
 
-            "candidate_regions": candidate_regions,
+            "automatic_enabled": detect_obstacles,
+
+            "candidate_count": (
+                len(automatic_regions)
+                + len(manual_regions)
+            ),
+
+            "candidate_regions": (
+                automatic_regions
+                + manual_regions
+            ),
+
+            "automatic_candidate_count": (
+                len(automatic_regions)
+            ),
+
+            "automatic_candidate_regions": (
+                automatic_regions
+            ),
+
+            "manual_region_count": (
+                len(manual_regions)
+            ),
+
+            "manual_regions": manual_regions,
 
             "contrast_threshold": contrast_threshold,
 
-            "method": (
-                "opencv_multiscale_morphology"
-                if detect_obstacles
-                else None
-            ),
+            "method": obstacle_method,
 
-            "review_required": detect_obstacles
+            "review_required": obstacles_enabled
+
         }
 
-        # 10. Convert overlay to PNG
-        overlay_image = Image.fromarray(overlay)
+        # 12. Convert visualization to PNG
+        overlay_image = Image.fromarray(
+            overlay
+        )
 
         buffer = io.BytesIO()
 
@@ -182,13 +289,14 @@ def analyze_roof():
             format="PNG"
         )
 
-        # 11. Encode image as Base64
+        # 13. Encode image
         encoded_image = base64.b64encode(
             buffer.getvalue()
         ).decode("utf-8")
 
-        # 12. Return structured API response
+        # 14. Return structured API response
         return jsonify({
+
             "success": True,
 
             "segmentation_mode": mode,
@@ -204,15 +312,20 @@ def analyze_roof():
             "obstacle_detection": obstacle_results,
 
             "overlay_image": (
-                "data:image/png;base64," + encoded_image
+                "data:image/png;base64,"
+                + encoded_image
             )
+
         }), 200
 
     except (ValueError, KeyError, TypeError) as exc:
 
         return jsonify({
+
             "success": False,
+
             "error": str(exc)
+
         }), 400
 
     except Exception:
@@ -224,6 +337,9 @@ def analyze_roof():
         )
 
         return jsonify({
+
             "success": False,
+
             "error": "Rooftop analysis failed."
+
         }), 500
